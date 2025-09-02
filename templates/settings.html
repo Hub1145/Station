@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - Trading Platform{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-cog me-2"></i>Settings</h1>
+        <p class="text-muted">Configure your API keys and trading preferences</p>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-lg-8">
+        <form method="POST" action="{{ url_for('settings') }}">
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-key me-2"></i>TradeStation API Configuration</h5>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle me-2"></i>
+                        <strong>Important:</strong> Your API keys are encrypted and stored securely. 
+                        You'll need to obtain these from your TradeStation account.
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="tradestation_api_key" class="form-label">API Key</label>
+                        <input type="password" class="form-control" name="tradestation_api_key" id="tradestation_api_key" 
+                               placeholder="{% if settings and settings.get_tradestation_api_key() %}••••••••••••••••{% else %}Enter your TradeStation API key{% endif %}">
+                        <div class="form-text">Your TradeStation API key for market data and trading</div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="tradestation_secret_key" class="form-label">Secret Key</label>
+                        <input type="password" class="form-control" name="tradestation_secret_key" id="tradestation_secret_key" 
+                               placeholder="{% if settings and settings.get_tradestation_secret_key() %}••••••••••••••••{% else %}Enter your TradeStation secret key{% endif %}">
+                        <div class="form-text">Your TradeStation secret key for authentication</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-bullseye me-2"></i>Trading Goals</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label for="profit_goal" class="form-label">Profit Goal ($)</label>
+                        <input type="number" class="form-control" name="profit_goal" id="profit_goal" 
+                               value="{{ settings.profit_goal if settings else 0 }}" min="0" step="0.01">
+                        <div class="form-text">Set your target profit goal to track progress on the dashboard</div>
+                    </div>
+                    
+                    {% if settings %}
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="card bg-light">
+                                <div class="card-body text-center">
+                                    <h5 class="text-success">${{ "%.2f"|format(settings.current_profit) }}</h5>
+                                    <small class="text-muted">Current Profit</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card bg-light">
+                                <div class="card-body text-center">
+                                    <h5 class="text-primary">
+                                        {% if settings.profit_goal > 0 %}
+                                            {{ "%.1f"|format((settings.current_profit / settings.profit_goal) * 100) }}%
+                                        {% else %}
+                                            0%
+                                        {% endif %}
+                                    </h5>
+                                    <small class="text-muted">Goal Progress</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <div class="d-flex justify-content-between">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save me-2"></i>Save Settings
+                </button>
+                <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left me-2"></i>Back to Dashboard
+                </a>
+            </div>
+        </form>
+    </div>
+    
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-info-circle me-2"></i>API Setup Help</h5>
+            </div>
+            <div class="card-body">
+                <h6>Getting TradeStation API Keys:</h6>
+                <ol class="small">
+                    <li>Log into your TradeStation account</li>
+                    <li>Navigate to the API section</li>
+                    <li>Create a new application</li>
+                    <li>Copy your API Key and Secret Key</li>
+                    <li>Paste them into the form on the left</li>
+                </ol>
+                
+                <hr>
+                
+                <h6>Security Notes:</h6>
+                <ul class="small">
+                    <li>API keys are encrypted before storage</li>
+                    <li>Keys are never displayed in plain text</li>
+                    <li>Change your keys regularly for security</li>
+                </ul>
+            </div>
+        </div>
+        
+        <div class="card mt-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-shield-alt me-2"></i>Trading Mode</h5>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-warning">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    <strong>Paper Trading:</strong> This platform is currently configured for paper trading only. 
+                    No real money will be used in trades.
+                </div>
+                <p class="small text-muted">
+                    All trades are simulated for testing purposes. 
+                    Switch to live trading only when you're confident in your strategies.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

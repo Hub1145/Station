@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+
+{% block title %}Strategies - Trading Platform{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-chess-knight me-2"></i>Trading Strategies</h1>
+        <p class="text-muted">Configure and manage your automated trading strategies</p>
+    </div>
+</div>
+
+<div class="row">
+    {% for strategy_key, strategy in available_strategies.items() %}
+    <div class="col-lg-6 col-xl-4 mb-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">{{ strategy.name }}</h5>
+                <p class="card-text text-muted">{{ strategy.description }}</p>
+                
+                {% set active_strategy = active_strategies|selectattr('strategy_name', 'equalto', strategy_key)|first %}
+                
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        {% if active_strategy and active_strategy.is_active %}
+                            <span class="badge bg-success">Active</span>
+                        {% elif active_strategy %}
+                            <span class="badge bg-secondary">Configured</span>
+                        {% else %}
+                            <span class="badge bg-outline-secondary">Not Configured</span>
+                        {% endif %}
+                    </div>
+                    <button class="btn btn-primary btn-sm configure-strategy" 
+                            data-strategy="{{ strategy_key }}" 
+                            data-bs-toggle="modal" 
+                            data-bs-target="#strategyModal">
+                        <i class="fas fa-cog me-1"></i>Configure
+                    </button>
+                </div>
+                
+                {% if active_strategy %}
+                <div class="mt-3">
+                    <small class="text-muted d-block">Symbols: {{ active_strategy.symbols }}</small>
+                    <small class="text-muted d-block">Timeframe: {{ active_strategy.timeframe.upper() }}</small>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Strategy Configuration Modal -->
+<div class="modal fade" id="strategyModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Configure Strategy</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('strategies') }}">
+                <div class="modal-body">
+                    <input type="hidden" name="strategy_name" id="strategy_name">
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="symbols" class="form-label">Symbols</label>
+                                <select class="form-select" name="symbols" id="symbols" multiple required>
+                                    <option value="">Loading symbols...</option>
+                                </select>
+                                <div class="form-text">Select one or more symbols to trade</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="timeframe" class="form-label">Timeframe</label>
+                                <select class="form-select" name="timeframe" id="timeframe" required>
+                                    <option value="4h">4 Hours</option>
+                                    <option value="1d" selected>1 Day</option>
+                                    <option value="1mo">1 Month</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">Trade Sizing</label>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="balance_type" id="fixed" value="fixed" checked>
+                                    <label class="form-check-label" for="fixed">Fixed Amount</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="balance_type" id="percentage" value="percentage">
+                                    <label class="form-check-label" for="percentage">Percentage of Balance</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="trade_amount" class="form-label">Amount</label>
+                                <input type="number" class="form-control" name="trade_amount" id="trade_amount" min="0" step="0.01" required>
+                                <div class="form-text" id="amount_help">Enter dollar amount or percentage</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div id="strategy_parameters">
+                        <!-- Dynamic parameters will be loaded here -->
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success">
+                        <i class="fas fa-save me-1"></i>Save & Activate
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+var availableStrategies = {{ available_strategies|tojson }};
+var activeStrategies = {{ active_strategies|tojson }};
+
+$(document).ready(function() {
+    // Load symbols when page loads
+    loadSymbols();
+    
+    // Configure strategy button click
+    $('.configure-strategy').click(function() {
+        var strategyKey = $(this).data('strategy');
+        var strategy = availableStrategies[strategyKey];
+        
+        // Set strategy name
+        $('#strategy_name').val(strategyKey);
+        $('.modal-title').text('Configure ' + strategy.name);
+        
+        // Load existing configuration if available
+        var activeStrategy = activeStrategies.find(s => s.strategy_name === strategyKey);
+        if (activeStrategy) {
+            loadExistingConfiguration(activeStrategy);
+        }
+        
+        // Load strategy-specific parameters
+        loadStrategyParameters(strategy);
+    });
+    
+    // Balance type change handler
+    $('input[name="balance_type"]').change(function() {
+        updateAmountHelp();
+    });
+});
+
+function loadSymbols() {
+    $.get('/api/tradestation/symbols')
+        .done(function(symbols) {
+            var select = $('#symbols');
+            select.empty();
+            symbols.forEach(function(symbol) {
+                select.append('<option value="' + symbol.symbol + '">' + symbol.symbol + ' - ' + symbol.name + '</option>');
+            });
+        })
+        .fail(function() {
+            $('#symbols').html('<option value="">Error loading symbols - check API configuration</option>');
+        });
+}
+
+function loadExistingConfiguration(activeStrategy) {
+    // Set symbols
+    var symbols = activeStrategy.symbols.split(',').map(s => s.trim());
+    $('#symbols').val(symbols);
+    
+    // Set timeframe
+    $('#timeframe').val(activeStrategy.timeframe);
+    
+    // Set balance type and amount
+    $('input[name="balance_type"][value="' + activeStrategy.balance_type + '"]').prop('checked', true);
+    $('#trade_amount').val(activeStrategy.trade_amount);
+    updateAmountHelp();
+    
+    // Set parameters
+    var parameters = activeStrategy.parameters ? JSON.parse(activeStrategy.parameters) : {};
+    for (var key in parameters) {
+        $('#param_' + key).val(parameters[key]);
+    }
+}
+
+function loadStrategyParameters(strategy) {
+    var container = $('#strategy_parameters');
+    container.empty();
+    
+    if (strategy.parameters) {
+        container.append('<h6 class="mb-3">Strategy Parameters</h6>');
+        
+        for (var key in strategy.parameters) {
+            var param = strategy.parameters[key];
+            var inputType = param.type === 'int' || param.type === 'float' ? 'number' : 'text';
+            var step = param.type === 'float' ? 'step="0.01"' : '';
+            
+            var html = '<div class="mb-3">' +
+                '<label for="param_' + key + '" class="form-label">' + param.label + '</label>' +
+                '<input type="' + inputType + '" class="form-control" name="param_' + key + '" id="param_' + key + '" ' +
+                'value="' + param.default + '" ' + step + ' required>' +
+                '</div>';
+            
+            container.append(html);
+        }
+    }
+}
+
+function updateAmountHelp() {
+    var balanceType = $('input[name="balance_type"]:checked').val();
+    if (balanceType === 'percentage') {
+        $('#amount_help').text('Enter percentage (e.g., 10 for 10% of balance)');
+    } else {
+        $('#amount_help').text('Enter dollar amount (e.g., 1000 for $1000)');
+    }
+}
+</script>
+{% endblock %}

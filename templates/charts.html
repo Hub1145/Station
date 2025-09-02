@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+
+{% block title %}Charts - Trading Platform{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-chart-candlestick me-2"></i>Trading Charts</h1>
+        <p class="text-muted">Visualize market data with technical indicators</p>
+    </div>
+</div>
+
+{% if active_strategies %}
+<div class="row mb-4">
+    {% for strategy in active_strategies %}
+    <div class="col-lg-4 mb-3">
+        <div class="card">
+            <div class="card-body">
+                <h6 class="card-title">{{ strategy.strategy_name.replace('_', ' ').title() }}</h6>
+                <div class="mb-2">
+                    <small class="text-muted">Timeframe: {{ strategy.timeframe.upper() }}</small>
+                </div>
+                <div class="mb-2">
+                    <small class="text-muted">Symbols:</small>
+                    {% for symbol in strategy.get_symbols_list()[:2] %}
+                        <span class="badge bg-secondary me-1">{{ symbol }}</span>
+                    {% endfor %}
+                </div>
+                <select class="form-select form-select-sm mb-2" id="strategy_{{ strategy.id }}_symbol">
+                    <option value="">Select symbol to chart</option>
+                    {% for symbol in strategy.get_symbols_list() %}
+                        <option value="{{ symbol }}">{{ symbol }}</option>
+                    {% endfor %}
+                </select>
+                <button class="btn btn-primary btn-sm w-100 load-strategy-chart" 
+                        data-strategy-id="{{ strategy.id }}" 
+                        data-strategy-name="{{ strategy.strategy_name.replace('_', ' ').title() }}">
+                    <i class="fas fa-chart-line me-1"></i>Show Chart
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="alert alert-info">
+    <i class="fas fa-info-circle me-2"></i>
+    <strong>No Active Strategies</strong><br>
+    You need to configure and activate trading strategies first. Go to the <a href="{{ url_for('strategies') }}">Strategies</a> page to set up your first strategy.
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-body">
+        <div id="loading" class="text-center py-5" style="display: none;">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading chart data...</p>
+        </div>
+        
+        <div id="chart_container" style="height: 500px;">
+            <div class="d-flex align-items-center justify-content-center h-100 text-muted">
+                <div class="text-center">
+                    <i class="fas fa-chart-line fa-3x mb-3"></i>
+                    <h5>Select a strategy and symbol to view chart</h5>
+                    <p>Choose a strategy above and select a symbol to see charts with strategy-specific indicators</p>
+                </div>
+            </div>
+        </div>
+        
+        <div id="current_strategy_info" class="alert alert-info mt-3" style="display: none;">
+            <h6 class="mb-1">Current Chart: <span id="strategy_title"></span></h6>
+            <small id="strategy_details" class="text-muted"></small>
+        </div>
+        
+        <div id="rsi_container" style="height: 150px; margin-top: 20px; display: none;">
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script>
+$(document).ready(function() {
+    $('.load-strategy-chart').click(function() {
+        var strategyId = $(this).data('strategy-id');
+        var strategyName = $(this).data('strategy-name');
+        var symbol = $('#strategy_' + strategyId + '_symbol').val();
+        
+        if (!symbol) {
+            alert('Please select a symbol for this strategy');
+            return;
+        }
+        
+        loadStrategyChart(symbol, strategyId, strategyName);
+    });
+});
+
+function loadStrategyChart(symbol, strategyId, strategyName) {
+    $('#loading').show();
+    $('#chart_container').html('');
+    $('#rsi_container').hide();
+    $('#current_strategy_info').hide();
+    
+    $.get('/api/chart_data', {
+        symbol: symbol,
+        strategy_id: strategyId
+    })
+    .done(function(data) {
+        $('#loading').hide();
+        renderStrategyChart(data, strategyName, symbol);
+    })
+    .fail(function(xhr) {
+        $('#loading').hide();
+        var error = xhr.responseJSON ? xhr.responseJSON.error : 'Failed to load chart data';
+        $('#chart_container').html(
+            '<div class="alert alert-danger">' +
+            '<i class="fas fa-exclamation-triangle me-2"></i>' + error +
+            '</div>'
+        );
+    });
+}
+
+function renderStrategyChart(data, strategyName, symbol) {
+    if (!data || !data.bars || data.bars.length === 0) {
+        $('#chart_container').html(
+            '<div class="alert alert-warning">' +
+            '<i class="fas fa-exclamation-triangle me-2"></i>No chart data available for this symbol and timeframe' +
+            '</div>'
+        );
+        return;
+    }
+    
+    // Show strategy information
+    $('#strategy_title').text(strategyName + ' - ' + symbol);
+    var strategyDetails = 'Timeframe: ' + data.strategy.timeframe.toUpperCase();
+    if (data.strategy.parameters && Object.keys(data.strategy.parameters).length > 0) {
+        strategyDetails += ' | Parameters: ';
+        var params = [];
+        for (var key in data.strategy.parameters) {
+            params.push(key + ': ' + data.strategy.parameters[key]);
+        }
+        strategyDetails += params.join(', ');
+    }
+    $('#strategy_details').text(strategyDetails);
+    $('#current_strategy_info').show();
+    
+    // Create the main chart
+    const chart = LightweightCharts.createChart(document.getElementById('chart_container'), {
+        width: $('#chart_container').width(),
+        height: 500,
+        rightPriceScale: {
+            scaleMargins: {
+                top: 0.1,
+                bottom: 0.1,
+            },
+        },
+        timeScale: {
+            timeVisible: true,
+            secondsVisible: false,
+        },
+        grid: {
+            horzLines: {
+                color: 'rgba(42, 46, 57, 0.5)',
+            },
+            vertLines: {
+                color: 'rgba(42, 46, 57, 0.5)',
+            },
+        },
+        layout: {
+            backgroundColor: 'transparent',
+            textColor: 'rgba(255, 255, 255, 0.9)',
+        },
+    });
+    
+    // Add candlestick series
+    const candlestickSeries = chart.addCandlestickSeries({
+        upColor: '#26a69a',
+        downColor: '#ef5350',
+        borderVisible: false,
+        wickUpColor: '#26a69a',
+        wickDownColor: '#ef5350',
+    });
+    
+    // Convert data format
+    const candleData = data.bars.map(bar => ({
+        time: bar.time,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close
+    }));
+    
+    candlestickSeries.setData(candleData);
+    
+    // Add strategy-specific indicators based on strategy type and parameters
+    var params = data.strategy.parameters || {};
+    var strategyType = data.strategy.name;
+    
+    // Add indicators based on strategy
+    if (strategyType.includes('oversold') || strategyType.includes('three_points')) {
+        // Show RSI for oversold and three points strategies
+        $('#rsi_container').show();
+        var rsiPeriod = params.rsi_period || 14;
+        renderRSI(data.bars, rsiPeriod, params.rsi_oversold);
+    }
+    
+    if (strategyType.includes('longterm_downtrend') || strategyType.includes('three_points')) {
+        // Show moving averages
+        if (params.sma_long) {
+            const smaLongSeries = chart.addLineSeries({
+                color: '#FF6B6B',
+                lineWidth: 2,
+            });
+            const smaLongData = calculateSMA(candleData, params.sma_long);
+            smaLongSeries.setData(smaLongData);
+        }
+        
+        if (params.sma_short) {
+            const smaShortSeries = chart.addLineSeries({
+                color: '#4ECDC4',
+                lineWidth: 2,
+            });
+            const smaShortData = calculateSMA(candleData, params.sma_short);
+            smaShortSeries.setData(smaShortData);
+        }
+        
+        if (params.ema_period) {
+            const emaSeries = chart.addLineSeries({
+                color: '#45B7D1',
+                lineWidth: 2,
+            });
+            const emaData = calculateEMA(candleData, params.ema_period);
+            emaSeries.setData(emaData);
+        }
+    }
+    
+    // Make chart responsive
+    $(window).resize(function() {
+        chart.applyOptions({ width: $('#chart_container').width() });
+    });
+}
+
+function renderRSI(bars, period = 14, oversoldLevel = 30) {
+    const rsiChart = LightweightCharts.createChart(document.getElementById('rsi_container'), {
+        width: $('#rsi_container').width(),
+        height: 150,
+        rightPriceScale: {
+            scaleMargins: {
+                top: 0.1,
+                bottom: 0.1,
+            },
+        },
+        timeScale: {
+            visible: false,
+        },
+        grid: {
+            horzLines: {
+                color: 'rgba(42, 46, 57, 0.5)',
+            },
+            vertLines: {
+                color: 'rgba(42, 46, 57, 0.5)',
+            },
+        },
+        layout: {
+            backgroundColor: 'transparent',
+            textColor: 'rgba(255, 255, 255, 0.9)',
+        },
+    });
+    
+    const rsiSeries = rsiChart.addLineSeries({
+        color: '#9C27B0',
+        lineWidth: 2,
+    });
+    
+    // Calculate RSI with strategy-specific period
+    const rsiData = calculateRSIData(bars, period);
+    rsiSeries.setData(rsiData);
+    
+    // Add horizontal lines with strategy-specific levels
+    const oversoldLine = rsiChart.addPriceLine({
+        price: oversoldLevel,
+        color: '#ef5350',
+        lineWidth: 1,
+        lineStyle: 1, // dashed
+        axisLabelVisible: true,
+        title: 'Oversold (' + oversoldLevel + ')',
+    });
+    
+    const overboughtLine = rsiChart.addPriceLine({
+        price: 100 - oversoldLevel, // If oversold is 30, overbought is 70
+        color: '#ef5350',
+        lineWidth: 1,
+        lineStyle: 1, // dashed
+        axisLabelVisible: true,
+        title: 'Overbought (' + (100 - oversoldLevel) + ')',
+    });
+    
+    $(window).resize(function() {
+        rsiChart.applyOptions({ width: $('#rsi_container').width() });
+    });
+}
+
+function calculateSMA(data, period) {
+    const smaData = [];
+    for (let i = period - 1; i < data.length; i++) {
+        let sum = 0;
+        for (let j = i - period + 1; j <= i; j++) {
+            sum += data[j].close;
+        }
+        smaData.push({
+            time: data[i].time,
+            value: sum / period
+        });
+    }
+    return smaData;
+}
+
+function calculateEMA(data, period) {
+    const emaData = [];
+    const multiplier = 2 / (period + 1);
+    let ema = data[0].close;
+    
+    emaData.push({
+        time: data[0].time,
+        value: ema
+    });
+    
+    for (let i = 1; i < data.length; i++) {
+        ema = (data[i].close * multiplier) + (ema * (1 - multiplier));
+        emaData.push({
+            time: data[i].time,
+            value: ema
+        });
+    }
+    
+    return emaData;
+}
+
+function calculateRSIData(bars, period) {
+    const rsiData = [];
+    const prices = bars.map(bar => bar.close);
+    
+    for (let i = period; i < prices.length; i++) {
+        const gains = [];
+        const losses = [];
+        
+        for (let j = i - period + 1; j <= i; j++) {
+            const change = prices[j] - prices[j - 1];
+            if (change > 0) {
+                gains.push(change);
+                losses.push(0);
+            } else {
+                gains.push(0);
+                losses.push(Math.abs(change));
+            }
+        }
+        
+        const avgGain = gains.reduce((a, b) => a + b, 0) / period;
+        const avgLoss = losses.reduce((a, b) => a + b, 0) / period;
+        
+        const rs = avgGain / avgLoss;
+        const rsi = 100 - (100 / (1 + rs));
+        
+        rsiData.push({
+            time: bars[i].time,
+            value: rsi
+        });
+    }
+    
+    return rsiData;
+}
+</script>
+{% endblock %}
